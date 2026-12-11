@@ -56,7 +56,7 @@ async function load(){
   const res=await fetch(API+'?key='+encodeURIComponent(KEY),{cache:'no-store'});
   const d=await res.json();
   if(!d.ok){if(d.error==='key'){showSetup('合言葉が違うようです。');setSync('未設定',true)}else{setSync('読み込めませんでした',true)}return}
-  regs=(d.regs||[]).filter(r=>r[0]).map(r=>({name:r[0],color:safeColor(r[1]),unit:r[2]||'本',count:Math.max(1,parseInt(r[3])||1),steps:String(r[4]||'').split(/[,、，]/).map(s=>s.trim()).filter(Boolean)}));
+  regs=(d.regs||[]).filter(r=>r[0]).map(r=>({name:r[0],color:safeColor(r[1]),unit:r[2]||'本',count:Math.max(1,parseInt(r[3])||1),steps:String(r[4]||'').split(/[,、，]/).map(s=>s.trim()).filter(Boolean),dl:r[5]||''}));
   tasks=(d.tasks||[]).map(r=>({id:r[0],kind:r[1]||'単発',t:r[2]||'',p:r[3]||'',due:r[4]||'',seiya:truthy(r[5]),from:r[6]||'',done:truthy(r[7]),made:r[8]||'',doneAt:r[9]||''})).filter(t=>t.t&&t.id);
   prog=(d.prog||[]).map(r=>({week:r[0],p:r[1],n:parseInt(r[2])||0,v:parseInt(r[3])||0,title:r[4]||''})).filter(x=>x.week);
   ord={};(d.ord||[]).forEach(r=>{if(r[0])ord[r[0]]=parseFloat(r[1])||0});
@@ -102,6 +102,36 @@ const saveOrder=()=>push({op:'order',rows:Object.entries(ord).map(([k,v])=>[k,St
 function saveShared(t,set){push({op:'shared',row:t.row,check:t.check,set});if('text' in set)t.check=set.text}
 function progOf(p,n){let x=prog.find(y=>y.week===WEEK&&y.p===p&&y.n===n);if(!x){x={week:WEEK,p,n,v:0,title:''};prog.push(x)}return x}
 
+/* ---------- weekly deadlines (Japan time) ---------- */
+const DL_DEFAULT={'藤田鉄工所':'月18:00','マウンテンバイク':'木17:00','週刊スローハウス':'土24:00'};
+function dlSpec(r){
+ const m=String(r.dl||DL_DEFAULT[r.name]||'').match(/([日月火水木金土])\D*(\d{1,2})(?::|時)?(\d{2})?/);
+ return m?{dow:'日月火水木金土'.indexOf(m[1]),h:+m[2],mi:+(m[3]||0)}:null;
+}
+function nextDeadline(sp,now){
+ const J=9*36e5,j=new Date(now+J);
+ let t=Date.UTC(j.getUTCFullYear(),j.getUTCMonth(),j.getUTCDate())-J;
+ t+=(((sp.dow-j.getUTCDay())+7)%7)*864e5+sp.h*36e5+sp.mi*6e4;
+ while(t<=now)t+=7*864e5;
+ while(t-7*864e5>now)t-=7*864e5;
+ return t;
+}
+function dlText(r){
+ const sp=dlSpec(r);if(!sp)return null;
+ const now=Date.now(),left=nextDeadline(sp,now)-now;
+ const d=Math.floor(left/864e5),h=Math.floor(left%864e5/36e5),mi=Math.max(1,Math.ceil(left%36e5/6e4));
+ const rest=left<36e5?`あと${mi}分`:d?`あと${d}日${h}時間`:`あと${h}時間`;
+ return {txt:`締切 ${'日月火水木金土'[sp.dow]}${sp.h}:${pad(sp.mi)}・${rest}`,soon:left<864e5};
+}
+function tickDeadlines(){
+ document.querySelectorAll('.dl[data-p]').forEach(el=>{
+  const r=regs.find(x=>x.name===el.dataset.p);const t=r&&dlText(r);
+  if(t){el.textContent=t.txt;el.classList.toggle('soon',t.soon)}
+ });
+}
+setInterval(tickDeadlines,6e4);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)tickDeadlines()});
+
 /* ---------- render ---------- */
 function board(){
  let done=0,all=0;
@@ -110,7 +140,7 @@ function board(){
   const L=r.steps.length||1,fin=xs.filter(x=>x.v>=L).length;done+=fin;all+=r.count;
   const pct=xs.reduce((a,x)=>a+Math.min(x.v,L),0)/(r.count*L)*100;
   return `<article class="pc" style="--c:${r.color}">
-   <div class="pc-top"><h2>${esc(r.name)}</h2><div class="big">${fin}<small>/${r.count}${esc(r.unit)}</small></div></div>
+   <div class="pc-top"><div class="pc-name"><h2>${esc(r.name)}</h2>${(t=>t?`<span class="dl${t.soon?' soon':''}" data-p="${esc(r.name)}">${esc(t.txt)}</span>`:'')(dlText(r))}</div><div class="big">${fin}<small>/${r.count}${esc(r.unit)}</small></div></div>
    <div class="bar"><i style="width:${pct}%"></i></div>
    <div class="items">${xs.map((x,i)=>`<div class="it"><div class="ttl"><b>${i+1}${esc(r.unit)}目</b><input data-p="${esc(r.name)}" data-n="${i+1}" value="${esc(x.title)}" placeholder="タイトルを入れる" aria-label="${i+1}${esc(r.unit)}目のタイトル"></div><div class="steps">${
      r.steps.map((s,si)=>`<button class="st${si<x.v?' on':''}" data-p="${esc(r.name)}" data-n="${i+1}" data-s="${si}">${esc(s)}${si<x.v?' ✓':''}</button>`).join('')
