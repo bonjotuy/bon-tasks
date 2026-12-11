@@ -10,6 +10,10 @@ const pad=n=>String(n).padStart(2,'0');
 const ymd=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
 const today=new Date();today.setHours(0,0,0,0);
 const TODAY=ymd(today);
+const stamp=()=>{const d=new Date();return `${ymd(d)} ${pad(d.getHours())}:${pad(d.getMinutes())}`};
+const doneMs=s=>{const m=String(s||'').match(/(\d{4})\D(\d{1,2})\D(\d{1,2})(?:\D+(\d{1,2}):(\d{2}))?/);return m?new Date(+m[1],m[2]-1,+m[3],+(m[4]||0),+(m[5]||0)).getTime():0};
+const recent=t=>Date.now()-doneMs(t.doneAt)<864e5;
+let showDone=false;
 const mon=new Date(today);mon.setDate(today.getDate()-((today.getDay()+6)%7));const WEEK=ymd(mon);
 const fmt=d=>`${d.getMonth()+1}/${d.getDate()}（${'日月火水木金土'[d.getDay()]}）`;
 const parse=s=>{const m=String(s).match(/(\d{4})\D(\d{1,2})\D(\d{1,2})/);return m?new Date(+m[1],m[2]-1,+m[3]):null};
@@ -64,13 +68,14 @@ function parseShared(v){
  const out=[];
  v.forEach((r,i)=>{
   const kind=String(r[1]||'').trim(),st=String(r[7]||'').trim(),who=String(r[5]||''),t=String(r[2]||'').trim();
-  if(!t||st==='完了'||st==='ボツ')return;
+  if(!t||st==='ボツ')return;
+  const fin=st==='完了';
   const me=/ぼん/.test(who),sy=/聖也|せいや|セイヤ/.test(who);
   let k='';
   if(kind==='やること'){if(sy&&!me)return;k='単発'}
   else if(kind==='アイデア'||kind==='考え中')k='構想';
   else return;
-  out.push({src:'sh',row:i+2,id:'s'+(i+2),check:t,kind:k,orig:kind,t,p:'スロハ和束',due:k==='単発'?String(r[6]||''):'',seiya:!who.trim()||sy,from:'共有シート',done:false,doneAt:'',prev:st||'未着手'});
+  out.push({src:'sh',row:i+2,id:'s'+(i+2),check:t,kind:k,orig:kind,t,p:'スロハ和束',due:k==='単発'?String(r[6]||''):'',seiya:!who.trim()||sy,from:'共有シート',done:fin,doneAt:'',prev:fin?'未着手':(st||'未着手')});
  });
  return out;
 }
@@ -116,12 +121,21 @@ function board(){
 function visible(k){
  return tasks.concat(shared).filter(t=>{
   if(t.kind==='却下'||t.kind==='削除'||t.gone)return false;
-  if(t.done&&t.doneAt&&t.doneAt!==TODAY)return false;
+  if(t.done&&!recent(t))return false;
   if(k==='今日'){if(t.kind==='今日')return true;const d=t.due&&parse(t.due);return t.kind==='単発'&&d&&d<=today}
   return t.kind===k;
  });
 }
+function doneList(){
+ $('#tabs').hidden=true;
+ const rows=tasks.concat(shared).filter(t=>t.done&&!t.gone&&t.kind!=='削除'&&t.kind!=='却下').sort((a,b)=>doneMs(b.doneAt)-doneMs(a.doneAt)).slice(0,150);
+ $('#list').innerHTML=`<div class="fhead"><button class="back" data-a="undone">← 戻る</button><b>完了したタスク</b></div>`+(rows.length?rows.map(t=>{
+  const id=esc(t.id),when=t.doneAt?String(t.doneAt).replace(/^\d{4}-0?(\d+)-0?(\d+)/,'$1/$2'):'';
+  return `<div class="row dn" data-id="${id}"><button class="ck" data-a="ck" data-id="${id}" aria-label="未完了に戻す">✓</button><div class="tt">${esc(t.t)}<div class="meta">${t.p?`<span class="pill" style="--c:${color(t.p)}">${esc(t.p)}</span>`:''}${when?`<span class="due">${esc(when)} 完了</span>`:''}</div></div></div>`}).join(''):'<div class="empty">完了したタスクはまだありません</div>');
+}
 function list(){
+ if(showDone){doneList();return}
+ $('#tabs').hidden=false;
  $('#tabs').innerHTML=tabs.map(k=>{const c=visible(k).filter(t=>!t.done).length;
   return `<button class="tab" role="tab" aria-selected="${k===cur}" data-k="${k}">${k==='今日'?'今日やること':k}${c?`<span>${c}</span>`:''}</button>`}).join('');
  const O=t=>t.id in ord?ord[t.id]:1e9;
@@ -213,6 +227,7 @@ $('#list').addEventListener('click',e=>{
  const b=e.target.closest('button[data-a]');if(!b)return;
  const a=b.dataset.a;
  if(a==='folder'){folder=b.dataset.f;list();window.scrollTo({top:$('#tabs').offsetTop-8});return}
+ if(a==='undone'){showDone=false;list();return}
  if(a==='back'){folder='';editing='';sure=false;list();return}
  if(a==='cancel'){editing='';sure=false;list();return}
  if(a==='ed'){editing=b.dataset.id;sure=false;list();const i=$('#edText');if(i)i.focus();return}
@@ -225,10 +240,10 @@ $('#list').addEventListener('click',e=>{
   return;
  }
  if(t.src==='sh'){
-  if(a==='ck'){t.done=!t.done;t.doneAt=t.done?TODAY:'';list();saveShared(t,{state:t.done?'完了':t.prev})}
+  if(a==='ck'){t.done=!t.done;t.doneAt=t.done?stamp():'';list();saveShared(t,{state:t.done?'完了':t.prev})}
   return;
  }
- if(a==='ck'){t.done=!t.done;t.doneAt=t.done?TODAY:''}
+ if(a==='ck'){t.done=!t.done;t.doneAt=t.done?stamp():''}
  if(a==='td')t.kind='今日';
  if(a==='ok')t.kind=t.due?'単発':'今日';
  if(a==='no')t.kind='却下';
@@ -247,6 +262,7 @@ function openAdd(){
 }
 function closeAdd(){$('#addSheet').hidden=true;$('#fab').hidden=false}
 $('#fab').addEventListener('click',openAdd);
+$('#doneBtn').addEventListener('click',()=>{showDone=!showDone;editing='';sure=false;list();if(showDone)window.scrollTo({top:$('#list').offsetTop-60})});
 $('#addClose').addEventListener('click',closeAdd);
 /* come back to the app after a while: re-read, unless changes are still waiting to be sent */
 document.addEventListener('visibilitychange',()=>{
