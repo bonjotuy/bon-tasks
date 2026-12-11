@@ -1,0 +1,1 @@
+{"name": "ぼんちゃんのタスク帳", "short_name": "タスク帳", "start_url": "./", "display": "standalone", "background_color": "#fff6e0", "theme_color": "#fff6e0", "icons": [{"src": "icon.png", "sizes": "512x512", "type": "image/png"}]}
