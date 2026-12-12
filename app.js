@@ -1,9 +1,10 @@
 {
 const SHID_NOTE='共有シート（スロハ和束_打ち合わせログ）を読めませんでした。';
 const PAL=['#a77bff','#ff5c9a','#00a8c6','#e0a100','#8a8aa0'];
-let regs=[],tasks=[],prog=[],shared=[],ord={},shErr='',editing='',sure=false,cur='今日',ready=false;
+let regs=[],tasks=[],prog=[],shared=[],ord={},tday={},shErr='',editing='',sure=false,cur='今日',ready=false;
 let API='',KEY='',folder='';
-const tabs=['今日','単発','構想','受け箱'];
+const tabs=['今日','進行中','単発','構想'];
+const TABNAME={'今日':'今日やること','進行中':'進行中','単発':'タスク一覧','構想':'構想'};
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pad=n=>String(n).padStart(2,'0');
@@ -44,8 +45,14 @@ $('#setupForm').addEventListener('submit',e=>{
 $('#gear').addEventListener('click',()=>showSetup(''));
 
 /* ---------- cache (this device only, for a fast first paint) ---------- */
-function saveCache(){try{localStorage.setItem('tc',JSON.stringify({regs,tasks,prog,ord,shared}))}catch(e){}}
-function loadCache(){try{const c=JSON.parse(localStorage.getItem('tc')||'null');if(c){regs=c.regs||[];tasks=c.tasks||[];prog=c.prog||[];ord=c.ord||{};shared=c.shared||[];return true}}catch(e){}return false}
+function saveCache(){try{localStorage.setItem('tc',JSON.stringify({regs,tasks,prog,ord,tday,shared}))}catch(e){}}
+function loadCache(){try{const c=JSON.parse(localStorage.getItem('tc')||'null');if(c){regs=c.regs||[];tasks=c.tasks||[];prog=c.prog||[];ord=c.ord||{};tday=pruneDay(c.tday||{});shared=c.shared||[];return true}}catch(e){}return false}
+
+/* ---------- today's picks: kept in the 並び順 tab as "today:<id>" = yyyymmdd (.5 = 今日の分できた) ---------- */
+const DAYNUM=+TODAY.replace(/-/g,'');
+function pruneDay(o){const r={};for(const k in o)if(o[k]&&o[k].d===TODAY)r[k]=o[k];return r}
+function readDay(k,v){const n=parseFloat(v)||0;if(Math.floor(n)===DAYNUM)tday[k]={d:TODAY,c:n%1>0}}
+const dayVal=x=>x&&x.d===TODAY?String(DAYNUM+(x.c?.5:0)):'0';
 
 /* ---------- read ---------- */
 let loadedAt=0;
@@ -59,7 +66,7 @@ async function load(){
   regs=(d.regs||[]).filter(r=>r[0]).map(r=>({name:r[0],color:safeColor(r[1]),unit:r[2]||'本',count:Math.max(1,parseInt(r[3])||1),steps:String(r[4]||'').split(/[,、，]/).map(s=>s.trim()).filter(Boolean),dl:r[5]||''}));
   tasks=(d.tasks||[]).map(r=>({id:r[0],kind:r[1]||'単発',t:r[2]||'',p:r[3]||'',due:r[4]||'',seiya:truthy(r[5]),from:r[6]||'',done:truthy(r[7]),made:r[8]||'',doneAt:r[9]||''})).filter(t=>t.t&&t.id);
   prog=(d.prog||[]).map(r=>({week:r[0],p:r[1],n:parseInt(r[2])||0,v:parseInt(r[3])||0,title:r[4]||''})).filter(x=>x.week);
-  ord={};(d.ord||[]).forEach(r=>{if(r[0])ord[r[0]]=parseFloat(r[1])||0});
+  ord={};tday={};(d.ord||[]).forEach(r=>{if(!r[0])return;const k=String(r[0]);if(k.startsWith('today:'))readDay(k.slice(6),r[1]);else ord[k]=parseFloat(r[1])||0});
   if(d.shared){shared=parseShared(d.shared);shErr=''}else shErr=SHID_NOTE;
   ready=true;loadedAt=Date.now();banner('');setSync('同期済み');saveCache();render();
  }catch(e){setSync('読み込めませんでした',true);banner('つながりませんでした。電波を確かめて、もう一度開いてください。')}
@@ -98,7 +105,8 @@ async function flush(){
 const taskRow=t=>[t.id,t.kind,t.t,t.p,t.due,t.seiya?'TRUE':'',t.from,t.done?'TRUE':'',t.made,t.doneAt];
 const saveTask=t=>push({op:'task',row:taskRow(t)});
 const saveProg=x=>push({op:'prog',row:[x.week,x.p,String(x.n),String(x.v),x.title]});
-const saveOrder=()=>push({op:'order',rows:Object.entries(ord).map(([k,v])=>[k,String(v)])});
+const saveOrder=()=>push({op:'order',rows:Object.entries(ord).map(([k,v])=>[k,String(v)]).concat(Object.entries(tday).map(([k,x])=>['today:'+k,dayVal(x)]))});
+function setDay(id,x){tday[id]=x||{d:'',c:false};saveOrder()}
 function saveShared(t,set){push({op:'shared',row:t.row,check:t.check,set});if('text' in set)t.check=set.text}
 function progOf(p,n){let x=prog.find(y=>y.week===WEEK&&y.p===p&&y.n===n);if(!x){x={week:WEEK,p,n,v:0,title:''};prog.push(x)}return x}
 
@@ -148,14 +156,20 @@ function board(){
  }).join('')||(ready?'<div class="empty">定期案件がまだありません</div>':'');
  $('#weekSum').textContent=`今週の定期 ${done}/${all} 完了`;
 }
+const alive=t=>!(t.kind==='却下'||t.kind==='削除'||t.gone)&&!(t.done&&!recent(t));
+const marked=t=>!!(tday[t.id]&&tday[t.id].d===TODAY);
+const dueToday=t=>{const d=t.due&&parse(t.due);return !!(d&&d<=today)};
+function isToday(t){if(t.kind==='今日')return true;if(t.kind!=='単発'&&t.kind!=='進行中')return false;return marked(t)||dueToday(t)}
+const dayDone=t=>!!(marked(t)&&tday[t.id].c);
 function visible(k){
  return tasks.concat(shared).filter(t=>{
-  if(t.kind==='却下'||t.kind==='削除'||t.gone)return false;
-  if(t.done&&!recent(t))return false;
-  if(k==='今日'){if(t.kind==='今日')return true;const d=t.due&&parse(t.due);return t.kind==='単発'&&d&&d<=today}
+  if(!alive(t))return false;
+  if(k==='今日')return isToday(t);
+  if(k==='単発')return t.kind==='単発'||t.kind==='今日'||t.kind==='進行中';
   return t.kind===k;
  });
 }
+const inbox=()=>tasks.filter(t=>t.kind==='受け箱'&&!t.done);
 function doneList(){
  $('#tabs').hidden=true;
  const rows=tasks.concat(shared).filter(t=>t.done&&!t.gone&&t.kind!=='削除'&&t.kind!=='却下').sort((a,b)=>doneMs(b.doneAt)-doneMs(a.doneAt)).slice(0,150);
@@ -163,45 +177,66 @@ function doneList(){
   const id=esc(t.id),when=t.doneAt?String(t.doneAt).replace(/^\d{4}-0?(\d+)-0?(\d+)/,'$1/$2'):'';
   return `<div class="row dn" data-id="${id}"><button class="ck" data-a="ck" data-id="${id}" aria-label="未完了に戻す">✓</button><div class="tt">${esc(t.t)}<div class="meta">${t.p?`<span class="pill" style="--c:${color(t.p)}">${esc(t.p)}</span>`:''}${when?`<span class="due">${esc(when)} 完了</span>`:''}</div></div></div>`}).join(''):'<div class="empty">完了したタスクはまだありません</div>');
 }
+function tabCount(k){const v=visible(k).filter(t=>!t.done);return k==='今日'?v.filter(t=>!dayDone(t)).length:v.length}
+function metaOf(t){
+ let due='';const d=t.due&&parse(t.due);
+ if(d){const diff=Math.round((d-today)/864e5);due=`<span class="due${diff<=3?' soon':''}">${fmt(d)}まで・${diff>0?`あと${diff}日`:diff===0?'今日まで':'期限切れ'}</span>`}
+ const tag=(cur!=='進行中'&&t.kind==='進行中')?'<span class="pill tagc">進行中</span>':'';
+ return `<div class="meta">${t.p?`<span class="pill" style="--c:${color(t.p)}">${esc(t.p)}</span>`:''}${tag}${t.seiya?'<span class="pill" style="--c:var(--sy)">せいやさんと</span>':''}${t.from?`<span class="due">${esc(t.from)}から</span>`:''}${due}</div>`;
+}
+function rowHtml(t){
+ const id=esc(t.id),meta=metaOf(t);
+ if(t.kind==='受け箱')return `<div class="row" data-id="${id}"><div class="tt">${esc(t.t)}${meta}</div><div class="ib"><button class="ok" data-a="ok" data-id="${id}">入れる</button><button data-a="no" data-id="${id}">いらない</button></div></div>`;
+ if(t.id===editing)return editor(t);
+ const hd=t.done?'':'<span class="hd" aria-label="並び替え">⠿</span>';
+ if(cur==='今日'){
+  if(t.done)return `<div class="row dn" data-id="${id}"><button class="ck" data-a="ck" data-id="${id}" aria-label="未完了に戻す">✓</button><div class="tt">${esc(t.t)}${meta}</div></div>`;
+  const c=dayDone(t),out=(marked(t)||t.kind==='今日')?`<button data-a="tdoff" data-id="${id}">外す</button>`:'';
+  return `<div class="row${c?' dd':''}" data-id="${id}">${hd}<button class="ck${c?' on':''}" data-a="tck" data-id="${id}" aria-label="${c?'今日の分できたを外す':'今日の分できた'}">${c?'✓':''}</button><div class="tt">${esc(t.t)}${meta}</div><div class="ib"><button class="fin" data-a="ck" data-id="${id}">完了</button>${out}</div></div>`;
+ }
+ const btn=[];
+ if(!t.done&&cur!=='構想'){
+  if(isToday(t))btn.push(marked(t)||t.kind==='今日'?`<button class="on" data-a="tdoff" data-id="${id}">今日 ✓</button>`:'');
+  else btn.push(`<button data-a="td" data-id="${id}">今日やる</button>`);
+  if(t.src!=='sh'){
+   if(t.kind==='進行中')btn.push(cur==='進行中'?`<button data-a="back1" data-id="${id}">一覧に戻す</button>`:'');
+   else btn.push(`<button data-a="wip" data-id="${id}">進行中へ</button>`);
+  }
+ }
+ if(!t.done)btn.push(`<button class="pen" data-a="ed" data-id="${id}" aria-label="編集">✎</button>`);
+ return `<div class="row${t.done?' dn':''}" data-id="${id}">${hd}<button class="ck" data-a="ck" data-id="${id}" aria-label="完了">${t.done?'✓':''}</button><div class="tt">${esc(t.t)}${meta}</div><div class="ib">${btn.join('')}</div></div>`;
+}
+function chips(rows){
+ const g={};rows.filter(t=>!t.done).forEach(t=>{const k=t.p||'__none';g[k]=(g[k]||0)+1});
+ const P=projList(),keys=Object.keys(g).sort((x,y)=>{const ix=P.indexOf(x),iy=P.indexOf(y);return (x==='__none')-(y==='__none')||(ix<0?999:ix)-(iy<0?999:iy)});
+ const all=rows.filter(t=>!t.done).length;
+ return `<div class="chips"><button class="chip${folder?'':' on'}" data-a="folder" data-f="">すべて<span>${all}</span></button>${keys.map(k=>`<button class="chip${folder===k?' on':''}" style="--c:${k==='__none'?'#8a8aa0':color(k)}" data-a="folder" data-f="${esc(k)}"><i></i>${esc(k==='__none'?'案件なし':k)}<span>${g[k]}</span></button>`).join('')}</div>`;
+}
 function list(){
  if(showDone){doneList();return}
  $('#tabs').hidden=false;
- $('#tabs').innerHTML=tabs.map(k=>{const c=visible(k).filter(t=>!t.done).length;
-  return `<button class="tab" role="tab" aria-selected="${k===cur}" data-k="${k}">${k==='今日'?'今日やること':k}${c?`<span>${c}</span>`:''}</button>`}).join('');
+ $('#tabs').innerHTML=tabs.map(k=>{const c=tabCount(k);
+  return `<button class="tab" role="tab" aria-selected="${k===cur}" data-k="${k}">${TABNAME[k]}${c?`<span>${c}</span>`:''}</button>`}).join('');
  const O=t=>t.id in ord?ord[t.id]:1e9;
- if((cur==='単発'||cur==='構想')&&!folder){folders();return}
- const inFolder=(cur==='単発'||cur==='構想');
- const rows=visible(cur).filter(t=>!inFolder||(t.p||'__none')===folder).sort((a,b)=>(a.done-b.done)||(O(a)-O(b))||String(a.due||'9').localeCompare(String(b.due||'9')));
- $('#list').innerHTML=rows.length?rows.map(t=>{
-  let due='';const d=t.due&&parse(t.due);
-  if(d){const diff=Math.round((d-today)/864e5);due=`<span class="due${diff<=3?' soon':''}">${fmt(d)}まで・${diff>0?`あと${diff}日`:diff===0?'今日まで':'期限切れ'}</span>`}
-  const meta=`<div class="meta">${t.p?`<span class="pill" style="--c:${color(t.p)}">${esc(t.p)}</span>`:''}${t.seiya?'<span class="pill" style="--c:var(--sy)">せいやさんと</span>':''}${t.from?`<span class="due">${esc(t.from)}から</span>`:''}${due}</div>`;
-  const id=esc(t.id);
-  if(t.kind==='受け箱')return `<div class="row" data-id="${id}"><div class="tt">${esc(t.t)}${meta}</div><div class="ib"><button class="ok" data-a="ok" data-id="${id}">入れる</button><button data-a="no" data-id="${id}">いらない</button></div></div>`;
-  if(t.id===editing)return editor(t);
-  return `<div class="row${t.done?' dn':''}" data-id="${id}">${t.done?'':'<span class="hd" aria-label="並び替え">⠿</span>'}<button class="ck" data-a="ck" data-id="${id}" aria-label="完了">${t.done?'✓':''}</button><div class="tt">${esc(t.t)}${meta}</div><div class="ib">${t.kind!=='今日'&&!t.done&&t.src!=='sh'?`<button data-a="td" data-id="${id}">今日やる</button>`:''}${t.done?'':`<button class="pen" data-a="ed" data-id="${id}">✎ 編集</button>`}</div></div>`;
- }).join(''):`<div class="empty">${ready?'ここは空っぽです':'読み込み中…'}</div>`;
- if(inFolder)$('#list').insertAdjacentHTML('afterbegin',`<div class="fhead"><button class="back" data-a="back">← 一覧</button><b>${esc(folder==='__none'?'案件なし':folder)}</b></div>`);
- if(shErr&&(cur==='単発'||cur==='構想'))$('#list').insertAdjacentHTML('afterbegin',`<div class="banner">${esc(shErr)}</div>`);
-}
-function folders(){
- const g={};
- visible(cur).filter(t=>!t.done).forEach(t=>{const k=t.p||'__none';(g[k]=g[k]||[]).push(t)});
- const keys=Object.keys(g).sort((x,y)=>{const ix=projList().indexOf(x),iy=projList().indexOf(y);return (ix<0?999:ix)-(iy<0?999:iy)||(x==='__none')-(y==='__none')});
- $('#list').innerHTML=keys.length?`<div class="folders">${keys.map(k=>{
-  const n=g[k].length,soon=g[k].map(t=>t.due&&parse(t.due)).filter(Boolean).sort((a,b)=>a-b)[0];
-  const diff=soon?Math.round((soon-today)/864e5):null;
-  return `<button class="fd" style="--c:${k==='__none'?'#8a8aa0':color(k)}" data-a="folder" data-f="${esc(k)}"><i></i><b>${esc(k==='__none'?'案件なし':k)}</b><span>${n}件</span>${soon?`<span class="${diff<=3?'soon':''}">近い期限 ${fmt(soon)}</span>`:''}</button>`}).join('')}</div>`:`<div class="empty">${ready?'ここは空っぽです':'読み込み中…'}</div>`;
- if(shErr)$('#list').insertAdjacentHTML('afterbegin',`<div class="banner">${esc(shErr)}</div>`);
+ const filt=(cur==='単発'||cur==='構想');
+ const all=visible(cur);
+ if(filt&&folder&&!all.some(t=>!t.done&&(t.p||'__none')===folder))folder='';
+ const rows=all.filter(t=>!filt||!folder||(t.p||'__none')===folder).sort((a,b)=>(a.done-b.done)||(cur==='今日'?dayDone(a)-dayDone(b):0)||(O(a)-O(b))||String(a.due||'9').localeCompare(String(b.due||'9')));
+ const empty={'今日':'今日やることはまだありません。進行中かタスク一覧で「今日やる」を押すとここに出ます。','進行中':'進行中のタスクはまだありません。タスク一覧で「進行中へ」を押すとここに出ます。'}[cur]||'ここは空っぽです';
+ let html=rows.length?rows.map(rowHtml).join(''):`<div class="empty">${ready?empty:'読み込み中…'}</div>`;
+ if(filt)html=chips(all)+html;
+ if(cur==='単発'){const ib=inbox();if(ib.length)html=`<div class="fhead"><b>仕分け待ち ${ib.length}件</b></div>${ib.map(rowHtml).join('')}<div class="sep"></div>`+html}
+ $('#list').innerHTML=html;
+ if(shErr&&filt)$('#list').insertAdjacentHTML('afterbegin',`<div class="banner">${esc(shErr)}</div>`);
 }
 function projList(){return [...new Set([...regs.map(r=>r.name),'スロハ和束',...tasks.map(t=>t.p).filter(Boolean)])]}
 function editor(t){
- const sh=t.src==='sh',kinds=sh?['単発','構想']:['今日','単発','構想'];
+ const sh=t.src==='sh',kinds=sh?['単発','構想']:['単発','進行中','構想'],kk=t.kind==='今日'?'単発':t.kind;
  const d=t.due&&parse(t.due),dv=d?ymd(d):'';
  return `<div class="row" data-id="${esc(t.id)}"><form class="ed" id="edForm">
   <input id="edText" value="${esc(t.t)}" aria-label="内容">
   <div class="two">
-   <select id="edKind" aria-label="種類">${kinds.map(k=>`<option${k===t.kind?' selected':''}>${k}</option>`).join('')}</select>
+   <select id="edKind" aria-label="種類">${kinds.map(k=>`<option value="${k}"${k===kk?' selected':''}>${TABNAME[k]}</option>`).join('')}</select>
    ${sh?'':`<select id="edProj" aria-label="案件"><option value="">案件なし</option>${projList().map(n=>`<option${n===t.p?' selected':''}>${esc(n)}</option>`).join('')}</select>`}
    <input id="edDue" type="date" value="${dv}" aria-label="期限">
   </div>
@@ -250,13 +285,15 @@ $('#list').addEventListener('submit',e=>{
   if(kind!==t.kind){set.kind=kind==='単発'?'やること':(t.orig==='考え中'?'考え中':'アイデア');t.orig=set.kind}
   t.t=v;t.kind=kind;t.due=due;list();saveShared(t,set);return;
  }
+ const wasToday=t.kind==='今日';
  t.t=v;t.kind=kind;t.due=due;t.p=$('#edProj').value;t.seiya=$('#edSy').checked;
+ if(wasToday&&kind!=='構想')setDay(t.id,{d:TODAY,c:false});
  list();saveTask(t);
 });
 $('#list').addEventListener('click',e=>{
  const b=e.target.closest('button[data-a]');if(!b)return;
  const a=b.dataset.a;
- if(a==='folder'){folder=b.dataset.f;list();window.scrollTo({top:$('#tabs').offsetTop-8});return}
+ if(a==='folder'){folder=folder===b.dataset.f?'':b.dataset.f;editing='';sure=false;list();return}
  if(a==='undone'){showDone=false;list();return}
  if(a==='back'){folder='';editing='';sure=false;list();return}
  if(a==='cancel'){editing='';sure=false;list();return}
@@ -269,24 +306,33 @@ $('#list').addEventListener('click',e=>{
   if(t.src==='sh'){t.gone=true;list();saveShared(t,{state:'ボツ'})}else{t.kind='削除';list();saveTask(t)}
   return;
  }
+ if(a==='td'){setDay(t.id,{d:TODAY,c:false});list();return}
+ if(a==='tck'){const x=marked(t)?tday[t.id]:{d:TODAY,c:false};setDay(t.id,{d:TODAY,c:!x.c});list();return}
+ if(a==='tdoff'){
+  if(t.kind==='今日'&&t.src!=='sh'){t.kind='単発';setDay(t.id,null);list();saveTask(t);return}
+  setDay(t.id,null);list();return;
+ }
  if(t.src==='sh'){
   if(a==='ck'){t.done=!t.done;t.doneAt=t.done?stamp():'';list();saveShared(t,{state:t.done?'完了':t.prev})}
   return;
  }
  if(a==='ck'){t.done=!t.done;t.doneAt=t.done?stamp():''}
- if(a==='td')t.kind='今日';
- if(a==='ok')t.kind=t.due?'単発':'今日';
+ if(a==='wip')t.kind='進行中';
+ if(a==='back1')t.kind='単発';
+ if(a==='ok')t.kind='単発';
  if(a==='no')t.kind='却下';
  list();saveTask(t);
 });
 $('#addForm').addEventListener('submit',e=>{
  e.preventDefault();const v=$('#addText').value.trim();if(!v||!guard())return;
- const t={id:'t'+Date.now().toString(36),kind:$('#addKind').value,t:v,p:$('#addProj').value,due:$('#addDue').value,seiya:false,from:'アプリ',done:false,made:TODAY,doneAt:''};
- tasks.push(t);$('#addText').value='';$('#addDue').value='';cur=t.kind;folder=(cur==='単発'||cur==='構想')?(t.p||'__none'):'';closeAdd();list();saveTask(t);
+ const k=$('#addKind').value;
+ const t={id:'t'+Date.now().toString(36),kind:k==='今日'?'単発':k,t:v,p:$('#addProj').value,due:$('#addDue').value,seiya:false,from:'アプリ',done:false,made:TODAY,doneAt:''};
+ tasks.push(t);$('#addText').value='';$('#addDue').value='';cur=k;folder='';closeAdd();list();saveTask(t);
+ if(k==='今日')setDay(t.id,{d:TODAY,c:false});
 });
 function openAdd(){
  $('#addSheet').hidden=false;$('#fab').hidden=true;
- if(cur!=='受け箱')$('#addKind').value=cur;
+ $('#addKind').value=cur;
  if(folder)$('#addProj').value=folder==='__none'?'':folder;
  $('#addText').focus();
 }

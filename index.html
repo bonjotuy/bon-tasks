@@ -160,6 +160,21 @@ body{padding-bottom:90px}
 .fhead{display:flex;align-items:center;gap:8px;margin-bottom:2px}
 .back{border:2px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;min-height:32px;padding:0 12px;font:800 13px "M PLUS Rounded 1c";cursor:pointer}
 .fhead b{font:800 15px "M PLUS Rounded 1c"}
+/* four screens: project chips, today checklist */
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:4px}
+.chip{display:inline-flex;align-items:center;gap:5px;border:2px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;min-height:32px;padding:0 10px;font:800 13px "M PLUS Rounded 1c";cursor:pointer}
+.chip i{display:block;width:10px;height:10px;border-radius:50%;background:var(--c)}
+.chip span{min-width:1.5em;border-radius:99px;background:color-mix(in srgb,var(--ink) 10%,transparent);font-size:11px;padding:0 6px}
+.chip.on{background:var(--ink);color:var(--bg)}
+.chip.on i{box-shadow:0 0 0 2px var(--bg)}
+.chip.on span{background:var(--one);color:#1f2340}
+.ck.on{background:var(--ok)}
+.row.dd .tt{text-decoration:line-through;opacity:.55}
+.ib .fin{background:var(--ok);color:#fff}
+.ib button.on{background:var(--one);color:#1f2340}
+.pill.tagc{background:#00a8c6}.pill.tagt{background:#e0a100}
+.sep{height:2px;background:color-mix(in srgb,var(--ink) 25%,transparent);margin:6px 0}
+@media(max-width:600px){.row{flex-wrap:wrap}.row .tt{flex:1 1 60%}.ib{margin-left:auto}}
 </style>
 </head>
 <body>
@@ -189,13 +204,13 @@ body{padding-bottom:90px}
   <div class="addhead"><b>タスクを足す</b><button type="button" class="x" id="addClose" aria-label="閉じる">✕</button></div>
   <form id="addForm">
     <input id="addText" placeholder="思いついたタスクを一行で" autocomplete="off">
-    <select id="addKind" aria-label="種類"><option>今日</option><option>単発</option><option>構想</option></select>
+    <select id="addKind" aria-label="種類"><option value="今日">今日やること</option><option value="進行中">進行中</option><option value="単発">タスク一覧</option><option value="構想">構想</option></select>
     <select id="addProj" aria-label="案件"></select>
     <input id="addDue" type="date" aria-label="期限">
     <button type="submit">追加</button>
   </form>
 </div></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.2/Sortable.min.js"></script>
-<script src="app.js"></script>
+<script src="app.js?v=4screens"></script>
 </body>
 </html>
