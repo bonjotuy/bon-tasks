@@ -3,14 +3,15 @@ const SHID_NOTE='共有シート（スロハ和束_打ち合わせログ）を�
 const PAL=['#a77bff','#ff5c9a','#00a8c6','#e0a100','#8a8aa0'];
 let regs=[],tasks=[],prog=[],shared=[],ord={},tday={},wipSh={},shErr='',editing='',sure=false,cur='今日',ready=false;
 let API='',KEY='',folder='';
-const tabs=['今日','進行中','単発','構想','全'];
-const TABNAME={'今日':'今日やること','進行中':'進行中','単発':'タスク一覧','構想':'構想'};
-const NAVNAME={'今日':'ホーム','進行中':'進行中','単発':'タスク一覧','構想':'構想','全':'すべて'};
+const tabs=['今日','進行中','単発','構想','買い物','全'];
+const TABNAME={'今日':'今日やること','進行中':'進行中','単発':'タスク一覧','構想':'ネタ帳','買い物':'買い物リスト'};
+const NAVNAME={'今日':'ホーム','進行中':'進行中','単発':'タスク一覧','構想':'ネタ帳','買い物':'買い物リスト','全':'すべて'};
 const ICON={
  '今日':'<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>',
  '進行中':'<circle cx="12" cy="12" r="8.5"/><path d="M10 8.5l5 3.5-5 3.5z"/>',
  '単発':'<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1.2"/><circle cx="4.5" cy="12" r="1.2"/><circle cx="4.5" cy="18" r="1.2"/>',
  '構想':'<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>',
+ '買い物':'<path d="M3 4h2.5l2.2 10.5h10.6L20.5 7H6.6"/><circle cx="9" cy="19" r="1.4"/><circle cx="17" cy="19" r="1.4"/>',
  '全':'<path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1.5 2.5h5L16 13h5"/>'};
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -196,7 +197,7 @@ function metaOf(t){
 }
 function rowHtml(t){
  const id=esc(t.id),meta=metaOf(t);
- if(t.kind==='受け箱')return `<div class="row" data-id="${id}"><div class="tt">${esc(t.t)}${meta}</div><div class="ib"><button class="ok" data-a="ok" data-id="${id}">入れる</button><button data-a="no" data-id="${id}">いらない</button></div></div>`;
+ if(t.kind==='受け箱')return `<div class="row" data-id="${id}"><div class="tt">${esc(t.t)}${meta}</div><div class="ib"><button class="ok" data-a="ok" data-id="${id}">入れる</button><button data-a="buy" data-id="${id}">買い物へ</button><button data-a="no" data-id="${id}">いらない</button></div></div>`;
  if(t.id===editing)return editor(t);
  const hd=t.done?'':'<span class="hd" aria-label="並び替え">⠿</span>';
  if(cur==='今日'){
@@ -205,7 +206,7 @@ function rowHtml(t){
   return `<div class="row${c?' dd':''}" data-id="${id}">${hd}<button class="ck${c?' on':''}" data-a="tck" data-id="${id}" aria-label="${c?'今日の分できたを外す':'今日の分できた'}">${c?'✓':''}</button><div class="tt">${esc(t.t)}${meta}</div><div class="ib"><button class="fin" data-a="ck" data-id="${id}">完了</button>${out}</div></div>`;
  }
  const btn=[];
- if(!t.done&&cur!=='構想'){
+ if(!t.done&&cur!=='構想'&&cur!=='買い物'){
   if(isToday(t))btn.push(marked(t)||t.kind==='今日'?`<button class="on" data-a="tdoff" data-id="${id}">今日 ✓</button>`:'');
   else btn.push(`<button data-a="td" data-id="${id}">今日やる</button>`);
   if(K(t)==='進行中')btn.push(cur==='進行中'?`<button data-a="back1" data-id="${id}">一覧に戻す</button>`:'');
@@ -236,7 +237,7 @@ function list(){
  const all=visible(cur);
  if(filt&&folder&&!all.some(t=>!t.done&&(t.p||'__none')===folder))folder='';
  const rows=all.filter(t=>!filt||!folder||(t.p||'__none')===folder).sort((a,b)=>(a.done-b.done)||(cur==='今日'?dayDone(a)-dayDone(b):0)||(O(a)-O(b))||String(a.due||'9').localeCompare(String(b.due||'9')));
- const empty={'今日':'今日やることはまだありません。進行中かタスク一覧で「今日やる」を押すとここに出ます。','進行中':'進行中のタスクはまだありません。タスク一覧で「進行中へ」を押すとここに出ます。'}[cur]||'ここは空っぽです';
+ const empty={'買い物':'買うものはまだありません。＋で足せます。','今日':'今日やることはまだありません。進行中かタスク一覧で「今日やる」を押すとここに出ます。','進行中':'進行中のタスクはまだありません。タスク一覧で「進行中へ」を押すとここに出ます。'}[cur]||'ここは空っぽです';
  let html=rows.length?rows.map(rowHtml).join(''):`<div class="empty">${ready?empty:'読み込み中…'}</div>`;
  if(filt)html=chips(all)+html;
  html=`<h2 class="lh">${TABNAME[cur]}</h2>`+html;
@@ -245,7 +246,7 @@ function list(){
 }
 function projList(){return [...new Set([...regs.map(r=>r.name),'スロハ和束',...tasks.map(t=>t.p).filter(Boolean)])]}
 function editor(t){
- const sh=t.src==='sh',kinds=sh?['単発','構想']:['単発','進行中','構想'],kk=t.kind==='今日'?'単発':t.kind;
+ const sh=t.src==='sh',kinds=sh?['単発','構想']:['単発','進行中','構想','買い物'],kk=t.kind==='今日'?'単発':t.kind;
  const d=t.due&&parse(t.due),dv=d?ymd(d):'';
  return `<div class="row" data-id="${esc(t.id)}"><form class="ed" id="edForm">
   <input id="edText" value="${esc(t.t)}" aria-label="内容">
@@ -301,7 +302,7 @@ $('#list').addEventListener('submit',e=>{
  }
  const wasToday=t.kind==='今日';
  t.t=v;t.kind=kind;t.due=due;t.p=$('#edProj').value;t.seiya=$('#edSy').checked;
- if(wasToday&&kind!=='構想')setDay(t.id,{d:TODAY,c:false});
+ if(wasToday&&kind!=='構想'&&kind!=='買い物')setDay(t.id,{d:TODAY,c:false});
  list();saveTask(t);
 });
 $('#list').addEventListener('click',e=>{
@@ -335,6 +336,7 @@ $('#list').addEventListener('click',e=>{
  if(a==='wip')t.kind='進行中';
  if(a==='back1')t.kind='単発';
  if(a==='ok')t.kind='単発';
+ if(a==='buy')t.kind='買い物';
  if(a==='no')t.kind='却下';
  list();saveTask(t);
 });
@@ -362,7 +364,7 @@ document.addEventListener('visibilitychange',()=>{
 $('#reload').addEventListener('click',()=>{if(!ops.length)load()});
 
 /* ---------- new version check: the home-screen app can keep an old copy ---------- */
-const VER='nav5';
+const VER='nav6';
 async function checkVer(){
  try{const h=await (await fetch('./?u='+Date.now(),{cache:'no-store'})).text();const m=h.match(/app\.js\?v=([\w-]+)/);
   if(m&&m[1]!==VER&&!$('#updBar')){$('#banner').insertAdjacentHTML('beforebegin','<div class="banner" id="updBar">新しい版があります。 <button id="upd" class="back">更新する</button></div>');$('#upd').onclick=()=>location.replace('./?v='+m[1])}}catch(e){}
