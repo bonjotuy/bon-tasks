@@ -175,13 +175,25 @@ body{padding-bottom:90px}
 .pill.tagc{background:#00a8c6}.pill.tagt{background:#e0a100}
 .sep{height:2px;background:color-mix(in srgb,var(--ink) 25%,transparent);margin:6px 0}
 @media(max-width:600px){.row{flex-wrap:wrap}.row .tt{flex:1 1 60%}.ib{margin-left:auto}}
+/* bottom menu */
+.lh{font:800 16px "M PLUS Rounded 1c";margin:4px 0 2px}
+.nav{position:fixed;left:0;right:0;bottom:0;z-index:5;background:var(--card);border-top:2px solid var(--line);padding:4px max(6px,env(safe-area-inset-left,0px)) calc(4px + env(safe-area-inset-bottom,0px)) max(6px,env(safe-area-inset-right,0px))}
+.navin{display:flex;max-width:640px;margin:0 auto}
+.nav .tab{flex:1;position:relative;display:flex;flex-direction:column;align-items:center;gap:1px;border:none;background:transparent;color:var(--sub);border-radius:12px;min-height:52px;padding:4px 2px;font-size:11px;box-shadow:none}
+.nav .tab svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.nav .tab b{font-weight:800;white-space:nowrap}
+.nav .tab[aria-selected=true]{background:transparent;color:var(--ink)}
+.nav .tab[aria-selected=true] svg{stroke:#ff7a2f;stroke-width:2.4}
+.nav .tab span{position:absolute;top:2px;left:calc(50% + 6px);margin:0;min-width:18px;font-size:10px;line-height:16px;padding:0 5px;border-radius:99px;background:var(--one);color:#1f2340;border:1.5px solid var(--line)}
+.fab{bottom:calc(76px + env(safe-area-inset-bottom,0px))!important}
+body{padding-bottom:calc(150px + env(safe-area-inset-bottom,0px))!important}
 </style>
 </head>
 <body>
 <div class="wrap">
   <header>
     <div><h1>今週のタスク帳</h1><div class="date" id="date"></div></div>
-    <div class="hr"><span class="sync" id="sync">読み込み中…</span><div class="week" id="weekSum"></div><button class="iconbtn" id="doneBtn" aria-label="完了したタスク">✓</button><button class="iconbtn" id="reload" aria-label="読み込み直す">↻</button><button class="iconbtn" id="gear" aria-label="設定">⚙</button></div>
+    <div class="hr"><span class="sync" id="sync">読み込み中…</span><div class="week" id="weekSum"></div><button class="iconbtn" id="reload" aria-label="読み込み直す">↻</button><button class="iconbtn" id="gear" aria-label="設定">⚙</button></div>
   </header>
   <div class="banner" id="banner" hidden></div>
   <section class="setup" id="setup" hidden>
@@ -195,10 +207,10 @@ body{padding-bottom:90px}
     </form>
   </section>
   <section class="board" id="board" aria-label="定期案件の進み具合"></section>
-  <div class="tabs" role="tablist" id="tabs"></div>
   <section class="list" id="list"></section>
 </div>
 
+<nav class="nav" role="tablist" id="tabs" aria-label="メニュー"></nav>
 <button class="fab" id="fab" aria-label="タスクを足す">＋</button>
 <div class="add" id="addSheet" hidden><div class="wrap">
   <div class="addhead"><b>タスクを足す</b><button type="button" class="x" id="addClose" aria-label="閉じる">✕</button></div>
@@ -211,6 +223,6 @@ body{padding-bottom:90px}
   </form>
 </div></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.2/Sortable.min.js"></script>
-<script src="app.js?v=4screens2"></script>
+<script src="app.js?v=nav5"></script>
 </body>
 </html>
