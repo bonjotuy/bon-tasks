@@ -1,7 +1,7 @@
 {
 const SHID_NOTE='共有シート（スロハ和束_打ち合わせログ）を読めませんでした。';
 const PAL=['#a77bff','#ff5c9a','#00a8c6','#e0a100','#8a8aa0'];
-let regs=[],tasks=[],prog=[],shared=[],ord={},tday={},shErr='',editing='',sure=false,cur='今日',ready=false;
+let regs=[],tasks=[],prog=[],shared=[],ord={},tday={},wipSh={},shErr='',editing='',sure=false,cur='今日',ready=false;
 let API='',KEY='',folder='';
 const tabs=['今日','進行中','単発','構想'];
 const TABNAME={'今日':'今日やること','進行中':'進行中','単発':'タスク一覧','構想':'構想'};
@@ -45,8 +45,8 @@ $('#setupForm').addEventListener('submit',e=>{
 $('#gear').addEventListener('click',()=>showSetup(''));
 
 /* ---------- cache (this device only, for a fast first paint) ---------- */
-function saveCache(){try{localStorage.setItem('tc',JSON.stringify({regs,tasks,prog,ord,tday,shared}))}catch(e){}}
-function loadCache(){try{const c=JSON.parse(localStorage.getItem('tc')||'null');if(c){regs=c.regs||[];tasks=c.tasks||[];prog=c.prog||[];ord=c.ord||{};tday=pruneDay(c.tday||{});shared=c.shared||[];return true}}catch(e){}return false}
+function saveCache(){try{localStorage.setItem('tc',JSON.stringify({regs,tasks,prog,ord,tday,wipSh,shared}))}catch(e){}}
+function loadCache(){try{const c=JSON.parse(localStorage.getItem('tc')||'null');if(c){regs=c.regs||[];tasks=c.tasks||[];prog=c.prog||[];ord=c.ord||{};tday=pruneDay(c.tday||{});wipSh=c.wipSh||{};shared=c.shared||[];return true}}catch(e){}return false}
 
 /* ---------- today's picks: kept in the 並び順 tab as "today:<id>" = yyyymmdd (.5 = 今日の分できた) ---------- */
 const DAYNUM=+TODAY.replace(/-/g,'');
@@ -66,7 +66,7 @@ async function load(){
   regs=(d.regs||[]).filter(r=>r[0]).map(r=>({name:r[0],color:safeColor(r[1]),unit:r[2]||'本',count:Math.max(1,parseInt(r[3])||1),steps:String(r[4]||'').split(/[,、，]/).map(s=>s.trim()).filter(Boolean),dl:r[5]||''}));
   tasks=(d.tasks||[]).map(r=>({id:r[0],kind:r[1]||'単発',t:r[2]||'',p:r[3]||'',due:r[4]||'',seiya:truthy(r[5]),from:r[6]||'',done:truthy(r[7]),made:r[8]||'',doneAt:r[9]||''})).filter(t=>t.t&&t.id);
   prog=(d.prog||[]).map(r=>({week:r[0],p:r[1],n:parseInt(r[2])||0,v:parseInt(r[3])||0,title:r[4]||''})).filter(x=>x.week);
-  ord={};tday={};(d.ord||[]).forEach(r=>{if(!r[0])return;const k=String(r[0]);if(k.startsWith('today:'))readDay(k.slice(6),r[1]);else ord[k]=parseFloat(r[1])||0});
+  ord={};tday={};wipSh={};(d.ord||[]).forEach(r=>{if(!r[0])return;const k=String(r[0]);if(k.startsWith('wip:')){if(parseFloat(r[1])>0)wipSh[k.slice(4)]=1}else if(k.startsWith('today:'))readDay(k.slice(6),r[1]);else ord[k]=parseFloat(r[1])||0});
   if(d.shared){shared=parseShared(d.shared);shErr=''}else shErr=SHID_NOTE;
   ready=true;loadedAt=Date.now();banner('');setSync('同期済み');saveCache();render();
  }catch(e){setSync('読み込めませんでした',true);banner('つながりませんでした。電波を確かめて、もう一度開いてください。')}
@@ -105,9 +105,10 @@ async function flush(){
 const taskRow=t=>[t.id,t.kind,t.t,t.p,t.due,t.seiya?'TRUE':'',t.from,t.done?'TRUE':'',t.made,t.doneAt];
 const saveTask=t=>push({op:'task',row:taskRow(t)});
 const saveProg=x=>push({op:'prog',row:[x.week,x.p,String(x.n),String(x.v),x.title]});
-const saveOrder=()=>push({op:'order',rows:Object.entries(ord).map(([k,v])=>[k,String(v)]).concat(Object.entries(tday).map(([k,x])=>['today:'+k,dayVal(x)]))});
+const saveOrder=()=>push({op:'order',rows:Object.entries(ord).map(([k,v])=>[k,String(v)]).concat(Object.entries(tday).map(([k,x])=>['today:'+k,dayVal(x)])).concat(Object.entries(wipSh).map(([k,v])=>['wip:'+k,v?'1':'0']))});
+function setWip(t,on){wipSh[t.check]=on?1:0;saveOrder()}
 function setDay(id,x){tday[id]=x||{d:'',c:false};saveOrder()}
-function saveShared(t,set){push({op:'shared',row:t.row,check:t.check,set});if('text' in set)t.check=set.text}
+function saveShared(t,set){push({op:'shared',row:t.row,check:t.check,set});if('text' in set){if(wipSh[t.check]&&set.text!==t.check){wipSh[set.text]=1;wipSh[t.check]=0;saveOrder()}t.check=set.text}}
 function progOf(p,n){let x=prog.find(y=>y.week===WEEK&&y.p===p&&y.n===n);if(!x){x={week:WEEK,p,n,v:0,title:''};prog.push(x)}return x}
 
 /* ---------- weekly deadlines (Japan time) ---------- */
@@ -156,17 +157,18 @@ function board(){
  }).join('')||(ready?'<div class="empty">定期案件がまだありません</div>':'');
  $('#weekSum').textContent=`今週の定期 ${done}/${all} 完了`;
 }
+const K=t=>t.src==='sh'&&t.kind==='単発'&&wipSh[t.check]?'進行中':t.kind;
 const alive=t=>!(t.kind==='却下'||t.kind==='削除'||t.gone)&&!(t.done&&!recent(t));
 const marked=t=>!!(tday[t.id]&&tday[t.id].d===TODAY);
 const dueToday=t=>{const d=t.due&&parse(t.due);return !!(d&&d<=today)};
-function isToday(t){if(t.kind==='今日')return true;if(t.kind!=='単発'&&t.kind!=='進行中')return false;return marked(t)||dueToday(t)}
+function isToday(t){if(t.kind==='今日')return true;if(t.kind!=='単発'&&K(t)!=='進行中')return false;return marked(t)||dueToday(t)}
 const dayDone=t=>!!(marked(t)&&tday[t.id].c);
 function visible(k){
  return tasks.concat(shared).filter(t=>{
   if(!alive(t))return false;
   if(k==='今日')return isToday(t);
   if(k==='単発')return t.kind==='単発'||t.kind==='今日'||t.kind==='進行中';
-  return t.kind===k;
+  return K(t)===k;
  });
 }
 const inbox=()=>tasks.filter(t=>t.kind==='受け箱'&&!t.done);
@@ -181,7 +183,7 @@ function tabCount(k){const v=visible(k).filter(t=>!t.done);return k==='今日'?v
 function metaOf(t){
  let due='';const d=t.due&&parse(t.due);
  if(d){const diff=Math.round((d-today)/864e5);due=`<span class="due${diff<=3?' soon':''}">${fmt(d)}まで・${diff>0?`あと${diff}日`:diff===0?'今日まで':'期限切れ'}</span>`}
- const tag=(cur!=='進行中'&&t.kind==='進行中')?'<span class="pill tagc">進行中</span>':'';
+ const tag=(cur!=='進行中'&&K(t)==='進行中')?'<span class="pill tagc">進行中</span>':'';
  return `<div class="meta">${t.p?`<span class="pill" style="--c:${color(t.p)}">${esc(t.p)}</span>`:''}${tag}${t.seiya?'<span class="pill" style="--c:var(--sy)">せいやさんと</span>':''}${t.from?`<span class="due">${esc(t.from)}から</span>`:''}${due}</div>`;
 }
 function rowHtml(t){
@@ -198,10 +200,8 @@ function rowHtml(t){
  if(!t.done&&cur!=='構想'){
   if(isToday(t))btn.push(marked(t)||t.kind==='今日'?`<button class="on" data-a="tdoff" data-id="${id}">今日 ✓</button>`:'');
   else btn.push(`<button data-a="td" data-id="${id}">今日やる</button>`);
-  if(t.src!=='sh'){
-   if(t.kind==='進行中')btn.push(cur==='進行中'?`<button data-a="back1" data-id="${id}">一覧に戻す</button>`:'');
-   else btn.push(`<button data-a="wip" data-id="${id}">進行中へ</button>`);
-  }
+  if(K(t)==='進行中')btn.push(cur==='進行中'?`<button data-a="back1" data-id="${id}">一覧に戻す</button>`:'');
+  else if(t.kind!=='構想')btn.push(`<button data-a="wip" data-id="${id}">進行中へ</button>`);
  }
  if(!t.done)btn.push(`<button class="pen" data-a="ed" data-id="${id}" aria-label="編集">✎</button>`);
  return `<div class="row${t.done?' dn':''}" data-id="${id}">${hd}<button class="ck" data-a="ck" data-id="${id}" aria-label="完了">${t.done?'✓':''}</button><div class="tt">${esc(t.t)}${meta}</div><div class="ib">${btn.join('')}</div></div>`;
@@ -312,6 +312,7 @@ $('#list').addEventListener('click',e=>{
   if(t.kind==='今日'&&t.src!=='sh'){t.kind='単発';setDay(t.id,null);list();saveTask(t);return}
   setDay(t.id,null);list();return;
  }
+ if(t.src==='sh'&&(a==='wip'||a==='back1')){setWip(t,a==='wip');list();return}
  if(t.src==='sh'){
   if(a==='ck'){t.done=!t.done;t.doneAt=t.done?stamp():'';list();saveShared(t,{state:t.done?'完了':t.prev})}
   return;
@@ -346,6 +347,15 @@ document.addEventListener('visibilitychange',()=>{
  if(document.visibilityState==='hidden')flush();
 });
 $('#reload').addEventListener('click',()=>{if(!ops.length)load()});
+
+/* ---------- new version check: the home-screen app can keep an old copy ---------- */
+const VER='4screens2';
+async function checkVer(){
+ try{const h=await (await fetch('./?u='+Date.now(),{cache:'no-store'})).text();const m=h.match(/app\.js\?v=([\w-]+)/);
+  if(m&&m[1]!==VER&&!$('#updBar')){$('#banner').insertAdjacentHTML('beforebegin','<div class="banner" id="updBar">新しい版があります。 <button id="upd" class="back">更新する</button></div>');$('#upd').onclick=()=>location.replace('./?v='+m[1])}}catch(e){}
+}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkVer()});
+checkVer();
 
 /* ---------- boot ---------- */
 if(loadCache()){render();setSync('前回の内容を表示中…')}else render();
